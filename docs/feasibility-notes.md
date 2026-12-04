@@ -1,83 +1,88 @@
-# Nearby Recovery / EACS 跨平台移植可行性（侦察记录）
+# Nearby Recovery / EACS — cross-platform feasibility notes
 
-日期：2026-12-03　设备：iOS 26.6.1 目标机（RECOVERY）　本机：macOS 26.6.2 / Apple Silicon
+Date: 2026-12-03. Target: iOS 26.6.1 device in RECOVERY. Host: macOS 26.6.2 / Apple Silicon.
 
-## 一句话结论
+## One-line conclusion
 
-**不是苹果黑盒，而是"公开标准的协议 + 苹果自己的封装"。** 所以理论上是真能搬到
-Android / Windows 上的，难点不在密码学，在 BLE 的 GATT 布局和帧格式这两层细节，
-必须靠实机抓包补齐。
+**This is not an Apple black box — it is a public protocol wrapped in Apple's own layer.** So porting
+it to Android / Windows is theoretically possible. The hard part is not cryptography; it is the BLE
+GATT layout and the frame format, both of which need on-device capture to pin down.
 
-## 证据（运行时类与方法枚举）
+## Evidence (runtime class/method enumeration)
 
-用 `src/nearby_trace.m`（新增的只读侦察工具，`./build/nearby_trace`）加载
-`/System/Library/PrivateFrameworks/SetupKit.framework` 后枚举类列表，得到调用链：
+`src/nearby_trace.m` (a read-only recon tool, `./build/nearby_trace`) loads
+`/System/Library/PrivateFrameworks/SetupKit.framework` and enumerates the class list, yielding this
+call chain:
 
 ```
-CBCentralManager / CBPeripheral      ← CoreBluetooth，纯 BLE 传输
-   ↓
-SKConnection                         ← 传输层：配对 + 加密帧
+CBCentralManager / CBPeripheral      <- CoreBluetooth, pure BLE transport
+   |
+SKConnection                         <- transport layer: pairing + encrypted frames
    - _clientConnectStartBLE
    - _clientPairSetupStart / _clientPairSetupCompleted
    - _clientPairVerifyStart / _clientPairVerifyWithData:
    - _sendFrameType:body:   /  _sendFrameType:unencryptedObject:
    - setPskData:  /  setPassword: / tryPassword: / passwordType
-   ↓
-CUPairingStream                      ← 真正干加解密的对象
+   |
+CUPairingStream                      <- the object that actually does crypto
    - encryptData:aadData:error: / decryptData:aadData:error:
    - encryptInputBytes:...outputAuthTagBytes:...error:
    - deriveKeyWithSaltPtr:saltLen:infoPtr:infoLen:keyLen:outputKeyPtr:
    - prepareWithName:isClient:pskData:error:
    - authTagLength
-   ↓
-SKSetupBase（消息会话层）
+   |
+SKSetupBase (message session layer)
    - registerEventID:options:eventHandler:completionHandler:
    - sendEventID:eventMessage:options:completionHandler:
    - _receivedEventID:event:options:
 ```
 
-这套特征（Pair Setup / Pair Verify / HKDF 派生 + AEAD 带 authTag）就是
-**HomeKit 那套配对协议（HAP）**。苹果把它封装成 CUPairing，SetupKit 只是上层使用者。
-HAP 的配对流程与非商用规范是公开的，SRP-3072、Curve25519、Ed25519、
-ChaCha20-Poly1305 这些原语在 Android / .NET / Rust 上都有成熟实现。
+This signature — Pair Setup / Pair Verify / HKDF derivation with AEAD plus an auth tag — is the
+**HomeKit pairing protocol (HAP)**. Apple wraps it as CUPairing; SetupKit is just a consumer. HAP
+pairing and its non-commercial specification are public, and the primitives it uses (SRP-3072,
+Curve25519, Ed25519, ChaCha20-Poly1305) have mature implementations on Android, .NET and Rust.
 
-## 已经确定的部分（不用再猜）
+## Already established (no more guessing)
 
-- 发现：BLE 广播，Apple 厂商 ID `0x004c` + TLV `0x0f` + action `0x25`
-- 业务消息：`eventID = "osrEventID"`，载荷 `{NeRDCommand: NeRDCommandEACS}`
-- 状态回传：`{NeRDState: NeRDStateEACSSuccess / NeRDStateEACSFailed}`
-- 配置校验：`NeRDIntent=NeRDIntentRecoveryMenu`、`NeRDSupportsMessaging=true`、
-  `NeRDSupportsOOBMessaging=true`、`NeRDVersionKey=2`、`NeRDSupportsEACS=false`
-- 配对码类型：`passwordType=2`（6 位数字，设备屏幕显示）
+- Discovery: BLE advertisement, Apple company ID `0x004c` + TLV `0x0f` + action `0x25`
+- Business message: `eventID = "osrEventID"`, payload `{NeRDCommand: NeRDCommandEACS}`
+- Status reply: `{NeRDState: NeRDStateEACSSuccess / NeRDStateEACSFailed}`
+- Config validation: `NeRDIntent=NeRDIntentRecoveryMenu`, `NeRDSupportsMessaging=true`,
+  `NeRDSupportsOOBMessaging=true`, `NeRDVersionKey=2`, `NeRDSupportsEACS=false`
+- Pairing code type: `passwordType=2` (six digits shown on the device screen)
 
-## 还缺的三块（只能抓包解决）
+## The four remaining unknowns (only capture can settle them)
 
-| 缺口 | 怎么补 |
+| Gap | How to close it |
 | --- | --- |
-| GATT 服务 / 特征 UUID，读写方向与属性 | 自己连一次设备枚举 GATT |
-| BLE 帧格式（长度头 / 分片 / 是否走 L2CAP CoC） | 同上，或对 SKConnection 收发做 hook |
-| 加密帧的 AAD、key 派生 info 串、authTagOverride 的实际值 | hook `CUPairingStream` 的入参 |
-| 应用消息的序列化方式（plist？NSKeyedArchiver？） | hook `_sendFrameType:body:` 看明文对象 |
+| GATT service / characteristic UUIDs, read-write direction and properties | Connect once and enumerate GATT yourself |
+| BLE frame format (length header / fragmentation / L2CAP CoC or not) | Same, or hook SKConnection send/receive |
+| Actual AAD, key-derivation info string, authTagOverride values | Hook the inputs of `CUPairingStream` |
+| How app messages are serialized (plist? NSKeyedArchiver?) | Hook `_sendFrameType:body:` and inspect the plaintext object |
 
-补完这四行，跨平台实现就是纯工程量了，不再是"能不能"的问题。
+Once those four rows are filled in, a cross-platform implementation is pure engineering effort
+rather than a feasibility question.
 
-## 分平台工作量估计（按能写 HAP 的人算）
+## Effort estimate per platform (assuming someone who can write HAP)
 
-- **Android**：BLE GATT + HAP 配对 + AEAD + 消息层，1~2 周；无越狱、无 root，
-  普通 App 就能做（BLE 权限即可）
-- **Windows**：同样 1~2 周，用 C#/C++，BLE 走 WinRT
-- **iOS（自实现协议，不碰私有框架）**：和 Android 同一起跑线。CoreBluetooth 的
-  central 角色是公开 API，HAP 配对与 AEAD 自己实现即可，**不需要越狱、不需要 root、
-  不需要 entitlement**。唯一麻烦是分发：App Store 不会过审，只能自签/侧载
-- **iOS 走私有框架捷径（调 SKSetupClient）**：不行，被 entitlement 挡；越狱注入可行
-  但那是改系统进程，不是 App
+- **Android**: BLE GATT + HAP pairing + AEAD + message layer, 1–2 weeks. No jailbreak, no root —
+  an ordinary app can do it with BLE permission.
+- **Windows**: similarly 1–2 weeks in C#/C++, BLE over WinRT.
+- **iOS (own protocol implementation, no private framework)**: same starting line as Android.
+  CoreBluetooth in the central role is public API; implement HAP pairing and AEAD yourself. No
+  jailbreak, no root, no entitlement needed. The only friction is distribution: it will not pass
+  App Store review, so self-sign / sideload only.
+- **iOS via the private-framework shortcut (calling SKSetupClient)**: originally assumed blocked by
+  entitlements. **Update:** this turned out to work inside a self-signed app process on iOS 27.2.1 —
+  `dlopen` of SetupKit plus runtime `SKSetupClient` calls reached the activation step and performed
+  an EACS erase. That path is what this repo's `ios/` client uses.
 
-## 下一步（需要设备进「两台设备靠近」动画）
+## Next steps (requires the device on the "bring devices close" screen)
 
-1. 设备进动画 → 广播出现，先枚举 GATT（只读，不配对）
-2. 同一会话里 hook SKConnection 与 CUPairingStream，把明文帧和加密参数落盘
-3. 拿抓到的样本对齐 HAP 标准实现，先做"能连上、能出码"的最小验证
-4. 只在最小验证通过后，才接 EACS 命令
+1. Device on the animation screen -> advertisement appears; enumerate GATT first (read-only, no pairing)
+2. In the same session, hook SKConnection and CUPairingStream and dump plaintext frames and crypto parameters
+3. Align captured samples with a standard HAP implementation; get the minimal "connects and shows a code" working first
+4. Only after that minimal check passes, wire in the EACS command
 
-⚠️ 注意：配对是临时配对，每次都要重新走 SRP；设备对连续失败有节流，
-抓包阶段也要控制次数，别把设备搞进冷却期。
+Note: pairing is ephemeral, so SRP runs every time. The device throttles repeated failures, so during
+capture keep attempts low and do not push it into a cooldown state.

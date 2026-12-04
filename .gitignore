@@ -1,13 +1,12 @@
-# 构建产物
+# Build output
 ios/build/
 macos/*.app/
 macos/build/
-# 允许放未签名的发布包（dist/ 下），其余 ipa 忽略
 *.ipa
 !dist/*.ipa
 *.dSYM/
 
-# 签名与凭证（绝不入库）
+# Signing material and credentials (never commit)
 *.p12
 *.pfx
 *.keychain
@@ -18,5 +17,5 @@ macos/build/
 ent.plist
 profile.plist
 
-# 日志
+# Logs
 *.log

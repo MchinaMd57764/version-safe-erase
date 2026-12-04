@@ -45,7 +45,7 @@ pairing verification, and does not bypass Activation Lock.
 | `macos/` | macOS | SwiftUI shell embedding the binaries from `nearby-recovery-eacs`. That tool requires a tty (`isatty`) and reads the pairing code via `getpass`, so it must be spawned under a PTY (`openpty` + `posix_spawn`). |
 | `ios/` | iOS 16+ | `dlopen`s the private `SetupKit.framework` **inside the iPhone's own process** and drives the same calls. Built with plain `swiftc`; produces an unsigned `.ipa` for self-signing. |
 
-iOS UI: Scan / Scan All / Auto Find / Identify / Stop / Copy Log / Erase, plus a 中/EN language
+iOS UI: Scan / Scan All / Auto Find / Identify / Stop / Copy Log / Erase, plus a Chinese/English language
 toggle. The run log is streamed to `Documents/app.log`, so it can be pulled remotely with
 `devicectl`.
 
