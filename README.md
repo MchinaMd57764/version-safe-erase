@@ -115,5 +115,20 @@ Change the bundle identifier to match your own provisioning profile.
 
 ## License
 
-Not specified yet. If you publish this, add a LICENSE (MIT / Apache-2.0, etc.) and respect the
-upstream repository's terms.
+This project is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+If you modify it and distribute the result (including shipping a signed ipa or app), you must
+release your modified source under the same license. Running it privately is not restricted.
+
+## Third-party notice
+
+[dreampiggy/nearby-recovery-eacs](https://github.com/dreampiggy/nearby-recovery-eacs) published the
+original macOS research and the EACS state-machine analysis that this work builds on. That
+repository currently ships **no license file**, so its code is "all rights reserved" by default.
+Therefore:
+
+- This repository contains **none** of its source files or binaries. The iOS client and the macOS
+  UI here are independently written.
+- `macos/build.sh` expects you to clone the upstream repository yourself and build it locally; the
+  resulting binaries are produced on your machine and are not redistributed here.
+- If you build and share the macOS app, you are the one distributing upstream code — check with the
+  upstream author first.
