@@ -1,17 +1,21 @@
-# Version-Safe Erase（保版本抹除）
+# Version-Safe Erase
 
-用 Apple 私有框架 **SetupKit** 直接向处于 **Nearby Recovery（靠近另一台设备）** 环境的 iPhone / iPad
-发送一次 **EACS（Erase All Content and Settings，抹掉所有内容和设置）** 命令，
-在**不升级系统**的前提下完成原地抹除。提供 macOS 与 iOS 两个客户端。
+Erase an iPhone / iPad **in place, without upgrading iOS**, by talking to Apple's private
+**SetupKit** framework and sending a single **EACS (Erase All Content and Settings)** command to a
+device sitting in the **Nearby Recovery** ("bring another device close") environment.
 
-> ⚠️ 本操作会删除设备上的全部数据，且属于非官方、未经验证的恢复手段。
-> 请先读完文末的【风险与限制】。
+Two clients are included: a macOS app, and an iOS app that runs on the iPhone itself — no computer
+in the loop.
+
+> ⚠️ This deletes **all** data on the target device and is an unofficial, unproven recovery path.
+> Read [Risks & limitations](#risks--limitations) first.
 
 ---
 
-## 原理
+## How it works
 
-Apple 的 Nearby Recovery 兼容列表是**产品层决策**，但固件里的 NeRD 服务中 EACS 状态机是完整的：
+Apple's Nearby Recovery compatibility list is a product-level decision, but the NeRD service in
+firmware still contains the complete EACS state machine:
 
 ```text
 NeRDCommandEACS
@@ -19,53 +23,59 @@ NeRDCommandEACS
   → TriggerEACS
   → ActionDoEACS
   → Mobile_Obliterate(MarkStart)
-  → 成功时清除 boot-command，回报 NeRDStateEACSSuccess
+  → clears boot-command on success, reports NeRDStateEACSSuccess
   → CleanupAndReboot
 ```
 
-`NeRDSupportsEACS=false` 只是固件中写死的标记，命令处理函数并不按它拒绝 EACS。
-因此只要通过 SetupKit 扮演一台"协助设备"，与目标机建立 Setup 会话并发出
-`osrEventID` / `NeRDCommand: NeRDCommandEACS`，就能触发原地抹除。
+`NeRDSupportsEACS=false` is a hard-coded flag in firmware; the command handler does not reject EACS
+based on it. So if you impersonate an "assisting device" over SetupKit, establish a setup session
+with the target, and send `osrEventID` / `NeRDCommand: NeRDCommandEACS`, the in-place erase is
+triggered.
 
-本项目只做一件事：**发这一条 EACS 命令**。不下载固件、不发送 `NeRDCommandRecover`、
-不自动转入系统更新、不绕过配对验证、不绕过激活锁。
+This project does exactly one thing: **send that single EACS command**. It does not download
+firmware, does not send `NeRDCommandRecover`, does not chain into a system update, does not bypass
+pairing verification, and does not bypass Activation Lock.
 
-## 两个客户端
+## Clients
 
-| 目录 | 平台 | 说明 |
+| Directory | Platform | Notes |
 | --- | --- | --- |
-| `macos/` | macOS | SwiftUI 壳，内嵌 `nearby-recovery-eacs` 的 `nearby_eacs` 等二进制。因原工具有 `isatty` 检查并用 `getpass` 读码，必须用 PTY（`openpty` + `posix_spawn`）启动。 |
-| `ios/` | iOS 16+ | 在 **iPhone 本机进程内** `dlopen` 私有 `SetupKit.framework`，同一套调用直接跑，无需电脑参与。纯 `swiftc` 编译，产出未签名 ipa，自签安装。 |
+| `macos/` | macOS | SwiftUI shell embedding the binaries from `nearby-recovery-eacs`. That tool requires a tty (`isatty`) and reads the pairing code via `getpass`, so it must be spawned under a PTY (`openpty` + `posix_spawn`). |
+| `ios/` | iOS 16+ | `dlopen`s the private `SetupKit.framework` **inside the iPhone's own process** and drives the same calls. Built with plain `swiftc`; produces an unsigned `.ipa` for self-signing. |
 
-iOS 版界面：扫描 / 全量扫描 / 自动查找 / 识别设备 / 停止 / 复制日志 / 执行抹除，
-支持中英文切换，运行日志实时落盘到 `Documents/app.log`（配合 `devicectl` 可远程取证）。
+iOS UI: Scan / Scan All / Auto Find / Identify / Stop / Copy Log / Erase, plus a 中/EN language
+toggle. The run log is streamed to `Documents/app.log`, so it can be pulled remotely with
+`devicectl`.
 
-### 自动查找的判定
+### How Auto Find decides
 
-目标机在「靠近另一台设备」页会广播 Apple 的 `0x0f / 0x25` 附近配对数据
-（`manufacturerHex = 4c000f03402510`）。但 iOS 对第三方 App **屏蔽/改写了这段 manufacturerData**，
-所以 iOS 版改为连接后读 GATT `180A`：
+A target sitting on the "bring another device close" screen advertises Apple's `0x0f / 0x25`
+nearby-pairing payload (`manufacturerHex = 4c000f03402510`). iOS **blocks or rewrites that
+manufacturerData for third-party apps**, so the iOS client instead connects and reads GATT `180A`:
 
-- `2A29` 厂商 = `Apple Inc.`
-- `2A24` 型号 = 例如 `iPhone17,2`
+- `2A29` Manufacturer Name = `Apple Inc.`
+- `2A24` Model Number = e.g. `iPhone17,2`
 
-逐台连接、读身份、打分，只有「厂商含 Apple 且读到型号」才有资格被推荐，
-避免把带 HAP 配对服务的 Mac / HomeKit 设备误判成目标机。
+It walks the candidates one at a time, reads their identity, and scores them. Only a device whose
+manufacturer contains `Apple` **and** that returns a model number is eligible to be recommended —
+which keeps Macs and HomeKit accessories (they expose the HAP pairing service too) from being
+mistaken for the target.
 
-## 编译
+## Build
 
 ### iOS
 
 ```bash
 cd ios
-./build_ios.sh          # 产出 build/保版本抹除.ipa（未签名）
+./build_ios.sh          # produces build/VersionSafeErase.ipa (unsigned)
 ```
 
-然后用你自己的证书自签安装（Sideloadly / AltStore / TrollStore / `codesign` + `devicectl` 均可）。
+Then self-sign it with your own certificate (Sideloadly / AltStore / TrollStore, or
+`codesign` + `devicectl`).
 
 ### macOS
 
-需要先把上游工具编译好：
+Build the upstream tool first:
 
 ```bash
 git clone https://github.com/dreampiggy/nearby-recovery-eacs.git
@@ -73,31 +83,35 @@ cd nearby-recovery-eacs && make && make check
 cd ../macos && ./build.sh
 ```
 
-`build.sh` 默认从 `../nearby-recovery-eacs` 取二进制。
+`build.sh` picks the binaries up from `../nearby-recovery-eacs` by default.
 
-## 风险与限制
+## Prebuilt package
 
-- **会删除全部数据**，抹除前请确认设备上没有需要保留的内容。
-- 目前只有极少量机型 + 系统版本的成功案例（上游：iPad mini A17 Pro / iPadOS 18.6.2；
-  本项目 iOS 版：iPhone 16 Pro Max / iOS 27.2.1）。**不保证其它设备能成功、能保留版本、失败后仍可启动。**
-- 目标机必须停在「靠近另一台设备」动画页；插着数据线进入的恢复模式（电脑图标）**不会广播**。
-- 设备端有认证节流：反复尝试后屏幕可能不再出码，需要冷却或重进恢复环境。
-- 本项目**不能**绕过激活锁，也不能替代 Apple 官方恢复流程。
-- 仅供研究与自有设备恢复使用，请遵守当地法律与 Apple 的服务条款。
+`dist/VersionSafeErase-unsigned.ipa` is an **unsigned** iOS build. It contains no certificate or
+provisioning profile and must be signed with your own developer certificate before installing.
+Change the bundle identifier to match your own provisioning profile.
 
-## 致谢
+## Risks & limitations
 
-- [dreampiggy/nearby-recovery-eacs](https://github.com/dreampiggy/nearby-recovery-eacs)
-  —— 原始 macOS 端研究与实现、EACS 状态机分析。
-- 本仓库的 iOS 端（进程内调用 SetupKit、GATT 身份识别、自签 ipa）为其衍生实现。
+- **It erases everything.** Make sure nothing on the device needs to be kept.
+- Success has only been observed on a very small set of devices and OS versions (upstream:
+  iPad mini A17 Pro / iPadOS 18.6.2; this iOS client: iPhone 16 Pro Max / iOS 27.2.1).
+  **No guarantee** it works on other devices, keeps the OS version, or leaves the device bootable.
+- The target must be on the "bring another device close" animation screen. Recovery mode
+  (cable + computer icon) does **not** advertise, so nothing is discoverable there.
+- Devices throttle authentication: after repeated attempts the screen may stop showing a code, and
+  you need to cool down or re-enter the recovery environment.
+- This **cannot** bypass Activation Lock and is not a replacement for Apple's official recovery flow.
+- For research and your own devices only. Follow local law and Apple's terms.
+
+## Credits
+
+- [dreampiggy/nearby-recovery-eacs](https://github.com/dreampiggy/nearby-recovery-eacs) —
+  original macOS research and implementation, and the EACS state-machine analysis.
+- The iOS client here (in-process SetupKit, GATT identity matching, self-signed ipa) is a
+  derivative work built on top of it.
 
 ## License
 
-未指定。若要开源发布，建议补一个 LICENSE（MIT / Apache-2.0 等），
-注意上游仓库的许可条款。
-
-## 预编译包
-
-`dist/VersionSafeErase-unsigned.ipa` 是**未签名**的 iOS 包，不含任何证书或描述文件，
-需要用你自己的开发者证书自签后安装（Sideloadly / AltStore / TrollStore / codesign）。
-签名后 bundle id 请按自己的描述文件修改。
+Not specified yet. If you publish this, add a LICENSE (MIT / Apache-2.0, etc.) and respect the
+upstream repository's terms.
