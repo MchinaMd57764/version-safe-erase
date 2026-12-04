@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @StateObject private var model = BLEModel()
     @AppStorage("uiLang") private var lang: String = "zh"
+    @AppStorage("logCollapsed") private var logCollapsed: Bool = false
 
     private let accent = Color(red: 0.26, green: 0.50, blue: 0.96)
 
@@ -47,6 +48,7 @@ struct RootView: View {
                 header
                 deviceCard
                 logCard
+                Spacer(minLength: 0)
                 actions
             }
             .padding(.horizontal, 12)
@@ -224,6 +226,12 @@ struct RootView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer()
+                Button { logCollapsed.toggle() } label: {
+                    Image(systemName: logCollapsed ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .buttonStyle(.plain)
                 Button { model.clearLog() } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
@@ -234,8 +242,19 @@ struct RootView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
 
-            Divider().overlay(Color.white.opacity(0.08))
+            if !logCollapsed {
+                Divider().overlay(Color.white.opacity(0.08))
+                logBody
+            }
+        }
+        .frame(maxHeight: logCollapsed ? nil : .infinity)
+        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
+    }
 
+    private var logBody: some View {
+        VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     Text(model.log.isEmpty ? t("等待操作…", "Waiting for input…") : model.log)
@@ -251,10 +270,6 @@ struct RootView: View {
                 }
             }
         }
-        .frame(maxHeight: .infinity)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7))
     }
 
     private var actions: some View {

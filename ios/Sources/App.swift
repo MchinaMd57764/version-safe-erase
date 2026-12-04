@@ -5,6 +5,15 @@ struct NearbyEraseApp: App {
     static var holder: AnyObject?
     static var bootOnce = false
 
+    init() {
+        // 营销截图用：--no-log 收起日志并切英文
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--no-log") {
+            UserDefaults.standard.set(true, forKey: "logCollapsed")
+            UserDefaults.standard.set("en", forKey: "uiLang")
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
