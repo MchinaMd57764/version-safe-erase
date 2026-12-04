@@ -7,6 +7,8 @@ device sitting in the **Nearby Recovery** ("bring another device close") environ
 Two clients are included: a macOS app, and an iOS app that runs on the iPhone itself — no computer
 in the loop.
 
+> **Download:** [**v1.0 release**](https://github.com/MchinaMd57764/version-safe-erase/releases/latest) — unsigned ipa, sign it yourself.
+
 > ⚠️ This deletes **all** data on the target device and is an unofficial, unproven recovery path.
 > Read [Risks & limitations](#risks--limitations) first.
 
