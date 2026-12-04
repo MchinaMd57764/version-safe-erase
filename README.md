@@ -95,3 +95,9 @@ cd ../macos && ./build.sh
 
 未指定。若要开源发布，建议补一个 LICENSE（MIT / Apache-2.0 等），
 注意上游仓库的许可条款。
+
+## 预编译包
+
+`dist/VersionSafeErase-unsigned.ipa` 是**未签名**的 iOS 包，不含任何证书或描述文件，
+需要用你自己的开发者证书自签后安装（Sideloadly / AltStore / TrollStore / codesign）。
+签名后 bundle id 请按自己的描述文件修改。
