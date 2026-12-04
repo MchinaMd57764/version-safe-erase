@@ -1,0 +1,20 @@
+# 构建产物
+ios/build/
+macos/*.app/
+macos/build/
+*.ipa
+*.dSYM/
+
+# 签名与凭证（绝不入库）
+*.p12
+*.pfx
+*.keychain
+*.keychain-db
+*.mobileprovision
+*.cer
+*.pem
+ent.plist
+profile.plist
+
+# 日志
+*.log
